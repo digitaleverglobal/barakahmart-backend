@@ -1387,13 +1387,9 @@ const getOrdersFromDB = async (filters, paginationOptions, currentUser = {}) => 
     where.assignedEmployeeId = Number(assignedEmployeeId);
   }
 
-  // Sticker printed / not printed. "Not printed" only applies to orders sent to a courier,
-  // since a sticker only exists for a courier booking.
+  // Sticker printed / not printed: any order whose sticker has not been printed yet.
   if (printStatus === "printed") where.stickerPrintedAt = { [Op.ne]: null };
-  else if (printStatus === "not_printed") {
-    where.stickerPrintedAt = { [Op.is]: null };
-    where.courier = { [Op.ne]: null };
-  }
+  else if (printStatus === "not_printed") where.stickerPrintedAt = { [Op.is]: null };
 
   // Product / variation filter. Order items live in the note JSON, so match them there.
   const productFilterId = positiveInt(filters.productId);
