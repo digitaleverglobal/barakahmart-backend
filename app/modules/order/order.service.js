@@ -1347,7 +1347,7 @@ const getFraudGuardForOrder = async (plainOrder = {}) => {
 
 const getOrdersFromDB = async (filters, paginationOptions, currentUser = {}) => {
   const { page, limit, skip, sortBy, sortOrder } =
-    paginationHelpers.calculatePagination(paginationOptions);
+    paginationHelpers.calculatePagination(paginationOptions, { maxLimit: 500 });
 
   const { status, search, fromDate, toDate, assignedEmployeeId, ids } = filters;
 
