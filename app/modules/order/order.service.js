@@ -1360,10 +1360,8 @@ const getFraudGuardForOrder = async (plainOrder = {}) => {
   };
 };
 
-const getOrdersFromDB = async (filters, paginationOptions, currentUser = {}) => {
-  const { page, limit, skip, sortBy, sortOrder } =
-    paginationHelpers.calculatePagination(paginationOptions, { maxLimit: 500 });
-
+// WHERE clause shared by the order list and the order-item summary.
+const buildOrderListWhere = (filters) => {
   const { status, search, fromDate, toDate, assignedEmployeeId, ids, printStatus } = filters;
 
   const where = {};
@@ -1419,7 +1417,104 @@ const getOrdersFromDB = async (filters, paginationOptions, currentUser = {}) => 
     where.orderDate = { [Op.lte]: toDate };
   }
 
-  const scopedWhere = applyOrderAssignmentScope(where, currentUser);
+  return where;
+};
+
+const roundMoney = (value) => Math.round(Number(value || 0) * 100) / 100;
+
+// Per product (and variation) line for the same filters as the order list. Not paginated.
+// Amount = price x qty; discount is the order's discount shared out by line subtotal; available
+// stock is the variation's stock, or the sum over a product's variations when no variation.
+const getOrderItemSummaryFromDB = async (filters, currentUser = {}) => {
+  const scopedWhere = applyOrderAssignmentScope(buildOrderListWhere(filters), currentUser);
+  const rows = await Order.findAll({ where: scopedWhere, attributes: ["Id", "note"], raw: true });
+
+  const summary = new Map();
+  const countedInOrder = new Set();
+  for (const row of rows) {
+    const meta = parseAnyOrderMeta(row.note);
+    const items = Array.isArray(meta.items) ? meta.items : [];
+    const lineQty = (item) => Number(item.qty || item.quantity || 1) || 1;
+    const orderSubtotal = items.reduce((sum, item) => sum + Number(item.price || 0) * lineQty(item), 0);
+    const orderDiscount = Number(meta.discount || meta.less || 0) || 0;
+
+    for (const item of items) {
+      const productId = positiveInt(item.id);
+      if (!productId) continue;
+      const variantId = positiveInt(item.variantId);
+      const key = `${productId}:${variantId}`;
+      const qty = lineQty(item);
+      const subtotal = Number(item.price || 0) * qty;
+      const discount = orderSubtotal > 0 ? (orderDiscount * subtotal) / orderSubtotal : 0;
+
+      let entry = summary.get(key);
+      if (!entry) {
+        entry = {
+          productId,
+          variantId: variantId || null,
+          name: item.name || item.productName || "Product",
+          variant: item.variant || "",
+          image: item.image || item.productImage || "",
+          orderCount: 0,
+          qty: 0,
+          amount: 0,
+          discount: 0,
+          availableQty: 0,
+        };
+        summary.set(key, entry);
+      }
+      const orderKey = `${row.Id}|${key}`;
+      if (!countedInOrder.has(orderKey)) {
+        entry.orderCount += 1;
+        countedInOrder.add(orderKey);
+      }
+      entry.qty += qty;
+      entry.amount += subtotal;
+      entry.discount += discount;
+    }
+  }
+
+  // Stock: a variation line uses its own stock; a product-only line uses all its variations.
+  const productIds = [...new Set(Array.from(summary.values()).map((entry) => entry.productId))];
+  const variations = productIds.length
+    ? await db.variation.findAll({
+        where: { productId: { [Op.in]: productIds } },
+        attributes: ["Id", "productId", "stock"],
+        raw: true,
+      })
+    : [];
+  const variantStock = new Map();
+  const productStock = new Map();
+  for (const variation of variations) {
+    const stock = Number(variation.stock) || 0;
+    variantStock.set(Number(variation.Id), stock);
+    const productId = Number(variation.productId);
+    productStock.set(productId, (productStock.get(productId) || 0) + stock);
+  }
+
+  return Array.from(summary.values())
+    .map((entry) => {
+      const availableQty = entry.variantId
+        ? variantStock.get(entry.variantId) ?? 0
+        : productStock.get(entry.productId) ?? 0;
+      const amount = roundMoney(entry.amount);
+      const discount = roundMoney(entry.discount);
+      return {
+        ...entry,
+        availableQty,
+        amount,
+        discount,
+        afterDiscount: roundMoney(amount - discount),
+      };
+    })
+    .sort((a, b) => b.orderCount - a.orderCount || a.name.localeCompare(b.name));
+};
+
+const getOrdersFromDB = async (filters, paginationOptions, currentUser = {}) => {
+  const { page, limit, skip, sortBy, sortOrder } =
+    paginationHelpers.calculatePagination(paginationOptions, { maxLimit: 500 });
+
+  const scopedWhere = applyOrderAssignmentScope(buildOrderListWhere(filters), currentUser);
 
   const { count, rows } = await Order.findAndCountAll({
     where: scopedWhere,
@@ -2332,6 +2427,7 @@ const OrderService = {
   createStaffOrderInDB,
   saveIncompleteOrderInDB,
   getOrdersFromDB,
+  getOrderItemSummaryFromDB,
   markStickersPrintedInDB,
   getOrderStatusCountsFromDB,
   getOrderByIdFromDB,

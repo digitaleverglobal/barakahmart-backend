@@ -17,6 +17,7 @@ router.post("/:id/reconfirm/verify", OrderController.verifyReconfirmOtp);
 // Admin panel — require authentication
 router.post("/admin", auth(), requireDashboard("orders"), OrderController.createStaffOrder);
 router.get("/status-counts", auth(), requireDashboard("staff"), OrderController.getOrderStatusCounts);
+router.get("/item-summary", auth(), requireDashboard("orders"), OrderController.getOrderItemSummary);
 router.post("/stickers-printed", auth(), requireDashboard("orders"), OrderController.markStickersPrinted);
 router.get("/courier/steadfast/balance", auth(), requireDashboard("orders"), OrderController.getSteadfastBalance);
 router.get("/courier/steadfast/returns", auth(), requireDashboard("orders"), OrderController.getSteadfastReturnRequests);

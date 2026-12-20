@@ -86,6 +86,27 @@ const getOrders = catchAsync(async (req, res) => {
   });
 });
 
+const getOrderItemSummary = catchAsync(async (req, res) => {
+  const filters = pick(req.query, [
+    "status",
+    "search",
+    "fromDate",
+    "toDate",
+    "assignedEmployeeId",
+    "ids",
+    "productId",
+    "variationId",
+    "printStatus",
+  ]);
+  const data = await OrderService.getOrderItemSummaryFromDB(filters, req.user);
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: "Order item summary fetched successfully",
+    data,
+  });
+});
+
 const markStickersPrinted = catchAsync(async (req, res) => {
   const result = await OrderService.markStickersPrintedInDB(req.body.orderIds);
   sendResponse(res, {
@@ -346,6 +367,7 @@ const OrderController = {
   saveIncompleteOrder,
   getOrders,
   getOrderStatusCounts,
+  getOrderItemSummary,
   getOrderById,
   getOrderFraudCheck,
   getAssignableEmployees,
