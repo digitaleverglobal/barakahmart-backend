@@ -134,6 +134,21 @@ const orderIdVariants = (value) => {
   return prefixes.map((prefix) => `${prefix}-${num}`);
 };
 
+const positiveInt = (value) => {
+  const number = Math.floor(Number(value));
+  return Number.isSafeInteger(number) && number > 0 ? number : 0;
+};
+
+// Matches orders whose note.items has a line with `key` set to `id` (stored as a number or a
+// string). `id` must already be a validated integer, so it is safe to inline. Legacy notes
+// that are not JSON never match.
+const orderItemMatchSql = (key, id) => {
+  const contains = [`{"${key}":${id}}`, `{"${key}":"${id}"}`]
+    .map((json) => `JSON_CONTAINS(\`Order\`.\`note\`, '${json}', '$.items')`)
+    .join(" OR ");
+  return `(CASE WHEN JSON_VALID(\`Order\`.\`note\`) THEN (${contains}) ELSE 0 END)`;
+};
+
 const parseOrderMeta = (note) => {
   if (!note || typeof note !== "string") return {};
   try {
@@ -1349,7 +1364,7 @@ const getOrdersFromDB = async (filters, paginationOptions, currentUser = {}) => 
   const { page, limit, skip, sortBy, sortOrder } =
     paginationHelpers.calculatePagination(paginationOptions, { maxLimit: 500 });
 
-  const { status, search, fromDate, toDate, assignedEmployeeId, ids } = filters;
+  const { status, search, fromDate, toDate, assignedEmployeeId, ids, printStatus } = filters;
 
   const where = {};
 
@@ -1370,6 +1385,24 @@ const getOrdersFromDB = async (filters, paginationOptions, currentUser = {}) => 
     where.assignedEmployeeId = { [Op.is]: null };
   } else if (assignedEmployeeId && assignedEmployeeId !== "all") {
     where.assignedEmployeeId = Number(assignedEmployeeId);
+  }
+
+  // Sticker printed / not printed. "Not printed" only applies to orders sent to a courier,
+  // since a sticker only exists for a courier booking.
+  if (printStatus === "printed") where.stickerPrintedAt = { [Op.ne]: null };
+  else if (printStatus === "not_printed") {
+    where.stickerPrintedAt = { [Op.is]: null };
+    where.courier = { [Op.ne]: null };
+  }
+
+  // Product / variation filter. Order items live in the note JSON, so match them there.
+  const productFilterId = positiveInt(filters.productId);
+  const variationFilterId = positiveInt(filters.variationId);
+  if (productFilterId) {
+    where[Op.and] = [...(where[Op.and] || []), literal(orderItemMatchSql("id", productFilterId))];
+  }
+  if (variationFilterId) {
+    where[Op.and] = [...(where[Op.and] || []), literal(orderItemMatchSql("variantId", variationFilterId))];
   }
 
   if (search) {
@@ -1427,6 +1460,19 @@ const getOrdersFromDB = async (filters, paginationOptions, currentUser = {}) => 
     meta: { page, limit, total: count },
     data: rowsWithRepeatInfo,
   };
+};
+
+// Records that the selected orders' courier stickers were printed. hooks:false keeps the stock
+// hooks out of a plain bookkeeping update.
+const markStickersPrintedInDB = async (orderIds = []) => {
+  const ids = [...new Set((Array.isArray(orderIds) ? orderIds : []).map(positiveInt).filter(Boolean))];
+  if (!ids.length) throw new ApiError(400, "No orders selected");
+  const printedAt = new Date();
+  const [updated] = await Order.update(
+    { stickerPrintedAt: printedAt },
+    { where: { Id: { [Op.in]: ids } }, hooks: false, silent: true },
+  );
+  return { updated, printedAt };
 };
 
 const getOrderStatusCountsFromDB = async (currentUser = {}) => {
@@ -2290,6 +2336,7 @@ const OrderService = {
   createStaffOrderInDB,
   saveIncompleteOrderInDB,
   getOrdersFromDB,
+  markStickersPrintedInDB,
   getOrderStatusCountsFromDB,
   getOrderByIdFromDB,
   trackOrdersByPhoneFromDB,

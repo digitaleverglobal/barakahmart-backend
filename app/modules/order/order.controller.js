@@ -64,7 +64,17 @@ const saveIncompleteOrder = catchAsync(async (req, res) => {
 });
 
 const getOrders = catchAsync(async (req, res) => {
-  const filters = pick(req.query, ["status", "search", "fromDate", "toDate", "assignedEmployeeId", "ids"]);
+  const filters = pick(req.query, [
+    "status",
+    "search",
+    "fromDate",
+    "toDate",
+    "assignedEmployeeId",
+    "ids",
+    "productId",
+    "variationId",
+    "printStatus",
+  ]);
   const paginationOptions = pick(req.query, ["page", "limit", "sortBy", "sortOrder"]);
   const result = await OrderService.getOrdersFromDB(filters, paginationOptions, req.user);
   sendResponse(res, {
@@ -73,6 +83,16 @@ const getOrders = catchAsync(async (req, res) => {
     message: "Orders fetched successfully",
     meta: result.meta,
     data: result.data,
+  });
+});
+
+const markStickersPrinted = catchAsync(async (req, res) => {
+  const result = await OrderService.markStickersPrintedInDB(req.body.orderIds);
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: "Order stickers marked as printed",
+    data: result,
   });
 });
 
@@ -348,6 +368,7 @@ const OrderController = {
   getSteadfastPayments,
   getSteadfastPoliceStations,
   deleteOrder,
+  markStickersPrinted,
 };
 
 module.exports = OrderController;

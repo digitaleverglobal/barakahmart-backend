@@ -1091,6 +1091,11 @@ const ensureOrderAssignmentColumns = async () => {
     type: DataTypes.JSON,
     allowNull: true,
   });
+  // Last time this order's courier sticker was printed from the admin panel.
+  await maybeAdd("stickerPrintedAt", {
+    type: DataTypes.DATE,
+    allowNull: true,
+  });
 };
 
 const ensureFacebookPixelColumns = async () => {

@@ -118,6 +118,11 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.DATE,
         allowNull: true,
       },
+      // Last time this order's courier sticker was printed from the admin panel.
+      stickerPrintedAt: {
+        type: DataTypes.DATE,
+        allowNull: true,
+      },
       // Variant stock currently held by this order: [{ variationId, qty }]
       stockLedger: {
         type: DataTypes.JSON,
