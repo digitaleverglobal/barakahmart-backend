@@ -1479,17 +1479,40 @@ const getOrderItemSummaryFromDB = async (filters, currentUser = {}) => {
   const variations = productIds.length
     ? await db.variation.findAll({
         where: { productId: { [Op.in]: productIds } },
-        attributes: ["Id", "productId", "stock"],
+        attributes: ["Id", "productId", "stock", "image"],
+        raw: true,
+      })
+    : [];
+  const products = productIds.length
+    ? await db.product.findAll({
+        where: { Id: { [Op.in]: productIds } },
+        attributes: ["Id", "images"],
         raw: true,
       })
     : [];
   const variantStock = new Map();
   const productStock = new Map();
+  const variantImage = new Map();
   for (const variation of variations) {
     const stock = Number(variation.stock) || 0;
     variantStock.set(Number(variation.Id), stock);
+    if (variation.image) variantImage.set(Number(variation.Id), variation.image);
     const productId = Number(variation.productId);
     productStock.set(productId, (productStock.get(productId) || 0) + stock);
+  }
+  // Current product image, so a stale image saved in an old order note does not show as broken.
+  const productImage = new Map();
+  for (const product of products) {
+    let images = product.images;
+    if (typeof images === "string") {
+      try {
+        images = JSON.parse(images);
+      } catch {
+        images = [];
+      }
+    }
+    const first = Array.isArray(images) ? images[0] : "";
+    if (first) productImage.set(Number(product.Id), first);
   }
 
   return Array.from(summary.values())
@@ -1497,10 +1520,15 @@ const getOrderItemSummaryFromDB = async (filters, currentUser = {}) => {
       const availableQty = entry.variantId
         ? variantStock.get(entry.variantId) ?? 0
         : productStock.get(entry.productId) ?? 0;
+      const image =
+        (entry.variantId && variantImage.get(entry.variantId)) ||
+        productImage.get(entry.productId) ||
+        entry.image;
       const amount = roundMoney(entry.amount);
       const discount = roundMoney(entry.discount);
       return {
         ...entry,
+        image,
         availableQty,
         amount,
         discount,
